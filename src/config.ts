@@ -54,14 +54,12 @@ export const config = {
 			: null,
 	},
 
-	cors: {
-		origins:
-			process.env.CORS_ORIGINS?.split(',')
-				.map(function (origin) {
-					return origin.trim()
-				})
-				.filter(Boolean) ?? [],
-	},
+	corsOrigins:
+		process.env.CORS_ORIGINS?.split(',')
+			.map(function (origin) {
+				return origin.trim()
+			})
+			.filter(Boolean) ?? [],
 
 	rateLimit: {
 		max: getPositiveInteger('RATE_LIMIT_MAX', 10),

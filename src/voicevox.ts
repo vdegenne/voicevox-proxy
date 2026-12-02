@@ -1,6 +1,6 @@
 import {config} from './config.js'
 import type {SpeechOptions} from './core.js'
-import {getVoiceNames, type VoicevoxSpeaker} from './voices.js'
+import type {VoicevoxSpeaker} from './voices.js'
 
 export class VoicevoxError extends Error {
 	constructor(
@@ -15,23 +15,19 @@ export class VoicevoxError extends Error {
 	}
 }
 
-export class VoicevoxClient {
+export class VoicevoxServer {
 	private speakersPromise?: Promise<VoicevoxSpeaker[]>
 
 	constructor(private readonly baseUrl = config.voicevox.url) {}
 
-	async getVoices(): Promise<string[]> {
-		const speakers = await this.getSpeakers()
-		return getVoiceNames(speakers)
+	async getVoices(): Promise<VoicevoxSpeaker[]> {
+		return this.getSpeakers()
 	}
 
 	async generateSpeech(options: SpeechOptions): Promise<Buffer> {
-		const speakers = await this.getSpeakers()
-		const speakerId = this.getSpeakerId(speakers, options.speaker)
-
 		const audioQueryUrl = new URL(`${this.baseUrl}/audio_query`)
 		audioQueryUrl.searchParams.set('text', options.input)
-		audioQueryUrl.searchParams.set('speaker', String(speakerId))
+		audioQueryUrl.searchParams.set('speaker', String(options.speaker))
 
 		const queryResponse = await this.fetch(
 			audioQueryUrl,
@@ -70,7 +66,7 @@ export class VoicevoxClient {
 		}
 
 		const synthesisUrl = new URL(`${this.baseUrl}/synthesis`)
-		synthesisUrl.searchParams.set('speaker', String(speakerId))
+		synthesisUrl.searchParams.set('speaker', String(options.speaker))
 
 		const synthesisResponse = await this.fetch(
 			synthesisUrl,
@@ -126,26 +122,6 @@ export class VoicevoxClient {
 				error,
 			)
 		}
-	}
-
-	private getSpeakerId(
-		speakers: VoicevoxSpeaker[],
-		speakerName: string,
-	): number {
-		for (const speaker of speakers) {
-			for (const style of speaker.styles) {
-				const name = `${speaker.name} (${style.name})`
-
-				if (name === speakerName) {
-					return style.id
-				}
-			}
-		}
-
-		throw new VoicevoxError(
-			'audio_query',
-			`Unknown Voicevox speaker: ${speakerName}`,
-		)
 	}
 
 	private async fetch(

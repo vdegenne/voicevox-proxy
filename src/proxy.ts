@@ -11,12 +11,12 @@ import {
 	type SpeechOptions,
 } from './core.js'
 import {logger} from './logger.js'
-import {VoicevoxClient, VoicevoxError} from './voicevox.js'
+import {VoicevoxError, VoicevoxServer} from './voicevox.js'
 
 const app = new Hono()
 
 const cache = new AudioCache()
-const voicevox = new VoicevoxClient()
+const voicevox = new VoicevoxServer()
 
 const requests = new Map<string, number[]>()
 
@@ -79,7 +79,17 @@ const rateLimitMiddleware: MiddlewareHandler = async function (c, next) {
 app.use(
 	'*',
 	cors({
-		origin: config.cors.origins,
+		origin: function (origin) {
+			if (config.corsOrigins.includes('*')) {
+				return '*'
+			}
+
+			if (/^https?:\/\/localhost(?::\d+)?$/.test(origin)) {
+				return origin
+			}
+
+			return config.corsOrigins.includes(origin) ? origin : null
+		},
 		allowMethods: ['GET', 'POST', 'OPTIONS'],
 		allowHeaders: ['Content-Type', 'Authorization'],
 		maxAge: 86400,
@@ -141,7 +151,9 @@ app.get('/v1/voices', async function (c) {
 	try {
 		const voices = await voicevox.getVoices()
 
-		return c.json(voices)
+		return c.json(voices, 200, {
+			'Cache-Control': 'private, max-age=604800, immutable',
+		})
 	} catch (error) {
 		logVoicevoxError(error)
 

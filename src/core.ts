@@ -1,15 +1,16 @@
 import {createHash} from 'node:crypto'
 
 export {
-	getVoiceNames,
+	getVoiceInfo,
 	VOICES,
-	type Voice,
+	type VoiceInfo,
 	type VoicevoxSpeaker,
+	type VoicevoxStyle,
 } from './voices.js'
 
 export interface SpeechOptions {
 	input: string
-	speaker: string
+	speaker: number
 	speed?: number
 	volume?: number
 }
@@ -22,7 +23,6 @@ export function normalizeSpeechOptions(options: SpeechOptions): SpeechOptions {
 	return {
 		...options,
 		input: normalize(options.input),
-		speaker: normalize(options.speaker),
 	}
 }
 
@@ -31,7 +31,7 @@ export function getCacheKey(options: SpeechOptions): string {
 
 	const payload = JSON.stringify({
 		input: normalized.input,
-		voice: normalized.speaker,
+		speaker: normalized.speaker,
 		speed: normalized.speed,
 		volume: normalized.volume,
 	})
