@@ -1,4 +1,4 @@
-import type {SpeechOptions, VoicevoxSpeaker} from './core.js'
+import {getCacheKey, type SpeechOptions, type VoicevoxSpeaker} from './core.js'
 
 export interface AuthHeaders {
 	Authorization?: `Bearer ${string}`
@@ -34,7 +34,7 @@ export class VoicevoxProxyClient {
 		options: SpeechOptions,
 		fetchOptions: FetchOptions = {},
 	): Promise<Blob> {
-		const key = this.getCacheKey(options)
+		const key = await getCacheKey(options)
 
 		return this.getCachedAudio(key, options, fetchOptions)
 	}
@@ -43,7 +43,7 @@ export class VoicevoxProxyClient {
 		options: SpeechOptions,
 		fetchOptions: FetchOptions = {},
 	): Promise<AudioRequest> {
-		const key = this.getCacheKey(options)
+		const key = await getCacheKey(options)
 
 		return {
 			key,
@@ -102,15 +102,6 @@ export class VoicevoxProxyClient {
 		return this.speakers
 	}
 
-	private getCacheKey(options: SpeechOptions): string {
-		return JSON.stringify({
-			input: options.input,
-			speaker: options.speaker,
-			speed: options.speed,
-			volume: options.volume,
-		})
-	}
-
 	private async getCachedAudio(
 		key: string,
 		options: SpeechOptions,
@@ -142,13 +133,21 @@ export class VoicevoxProxyClient {
 		options: SpeechOptions,
 		fetchOptions: FetchOptions,
 	): Promise<Blob> {
-		const response = await this.fetch(`${this.endpoint}/v1/audio/speech`, {
-			method: 'POST',
-			headers: new Headers({
-				'Content-Type': 'application/json',
-				...fetchOptions.headers,
-			}),
-			body: JSON.stringify(options),
+		const url = new URL(`${this.endpoint}/v1/audio/speech`)
+
+		url.searchParams.set('input', options.input)
+		url.searchParams.set('speaker', String(options.speaker))
+
+		if (options.speed !== undefined) {
+			url.searchParams.set('speed', String(options.speed))
+		}
+
+		if (options.volume !== undefined) {
+			url.searchParams.set('volume', String(options.volume))
+		}
+
+		const response = await this.fetch(url.toString(), {
+			headers: new Headers(fetchOptions.headers),
 		})
 
 		if (!response.ok) {

@@ -1,22 +1,29 @@
 #!/usr/bin/env node
 
+import {readFileSync} from 'node:fs'
+
 import {serve} from '@hono/node-server'
 
 import {config} from './config.js'
 import {logger} from './logger.js'
 import app from './proxy.js'
 
-const colors = {
-	reset: '\x1b[0m',
-	cyan: '\x1b[36m',
-	bold: '\x1b[1m',
-	green: '\x1b[32m',
-	red: '\x1b[31m',
-	dim: '\x1b[2m',
-}
-
 const HEALTH_CHECK_INTERVAL = 30_000
 const HEALTH_CHECK_TIMEOUT = 5_000
+
+const colors = {
+	reset: '\x1B[0m',
+	bold: '\x1B[1m',
+	dim: '\x1B[2m',
+	green: '\x1B[32m',
+	red: '\x1B[31m',
+	cyan: '\x1B[36m',
+	yellow: '\x1B[33m',
+}
+
+const {version} = JSON.parse(
+	readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+) as {version: string}
 
 let upstreamAvailable: boolean | undefined
 let healthCheckTimer: NodeJS.Timeout | undefined
@@ -25,6 +32,24 @@ let shuttingDown = false
 interface UpstreamStatus {
 	available: boolean
 	version?: string
+}
+
+function status(
+	loaded: boolean,
+	success = 'Loaded',
+	failure = 'Missing',
+): string {
+	return loaded
+		? `${colors.green}● ${success}${colors.reset}`
+		: `${colors.red}● ${failure}${colors.reset}`
+}
+
+function formatBytes(bytes: number): string {
+	if (bytes < 1024 * 1024) {
+		return `${(bytes / 1024).toFixed(0)} KB`
+	}
+
+	return `${(bytes / (1024 * 1024)).toFixed(0)} MB`
 }
 
 async function checkUpstream(): Promise<UpstreamStatus> {
@@ -69,55 +94,53 @@ async function checkUpstream(): Promise<UpstreamStatus> {
 }
 
 function printBanner(upstream: UpstreamStatus): void {
-	const rows = [
-		`Server: ${`http://${config.server.host}:${config.server.port}`}`,
-		`Voicevox: ${config.voicevox.url}`,
-		`Upstream: ${
-			upstream.available
-				? `Online${upstream.version ? ` (${upstream.version})` : ''}`
-				: 'Offline'
-		}`,
-		`Firebase auth: ${config.firebase.serviceAccountPath ? 'Enabled' : 'Disabled'}`,
-		`Cache: ${config.cache.directory}`,
-	]
+	const serviceAccountConfigured = Boolean(config.firebase.serviceAccountPath)
 
-	const width = Math.max(
-		48,
-		...rows.map(function (row) {
-			return row.length
-		}),
-	)
+	const corsOrigins = config.corsOrigins
 
-	const border = '─'.repeat(width + 2)
+	const upstreamStatus = upstream.available
+		? `${colors.green}● Online${upstream.version ? ` (${upstream.version})` : ''}${colors.reset}`
+		: `${colors.red}● Offline${colors.reset}`
 
-	function center(value: string): string {
-		const left = Math.floor((width - value.length) / 2)
-		const right = width - value.length - left
+	const title = 'VOICEVOX PROXY'
+	const width = 46
+	const padding = Math.floor((width - title.length) / 2)
+	const centeredTitle = `${' '.repeat(padding)}${title}${' '.repeat(width - title.length - padding)}`
 
-		return ' '.repeat(left) + value + ' '.repeat(right)
-	}
+	console.log(`
+${colors.cyan}${colors.bold}╭${'─'.repeat(width)}╮
+│${centeredTitle}│
+╰${'─'.repeat(width)}╯${colors.reset}
 
-	console.log()
-	console.log(`${colors.cyan}╭${border}╮${colors.reset}`)
-	console.log(
-		`${colors.cyan}│${colors.reset}${colors.bold}${center('VOICEVOX PROXY')}${colors.reset}${colors.cyan}│${colors.reset}`,
-	)
-	console.log(`${colors.cyan}├${border}┤${colors.reset}`)
+  ${colors.dim}SERVER${colors.reset}
+  ${colors.bold}Version${colors.reset}          ${version}
+  ${colors.bold}Address${colors.reset}          http://${config.server.host}:${config.server.port}
+  ${colors.bold}Node.js${colors.reset}          ${process.version}
 
-	for (const row of rows) {
-		const statusColor = row.startsWith('Upstream:')
-			? upstream.available
-				? colors.green
-				: colors.red
-			: ''
+  ${colors.dim}SERVICES${colors.reset}
+  ${colors.bold}Voicevox Engine${colors.reset}  ${upstreamStatus}
+  ${colors.bold}Upstream address${colors.reset} ${config.voicevox.url}
+  ${colors.bold}Service account${colors.reset}  ${status(serviceAccountConfigured, 'Configured', 'Missing')}
+  ${colors.bold}Firebase Auth${colors.reset}    ${status(serviceAccountConfigured, 'Enabled', 'Disabled')}
 
-		console.log(
-			`${colors.cyan}│${colors.reset} ${statusColor}${row.padEnd(width)}${colors.reset} ${colors.cyan}│${colors.reset}`,
-		)
-	}
+  ${colors.dim}STORAGE${colors.reset}
+  ${colors.bold}Cache directory${colors.reset}  ${config.cache.directory}
+  ${colors.bold}Memory cache${colors.reset}     ${formatBytes(config.cache.memoryMaxBytes)}
 
-	console.log(`${colors.cyan}╰${border}╯${colors.reset}`)
-	console.log()
+  ${colors.dim}CORS ORIGINS (${corsOrigins.length + 1})${colors.reset}
+  ${colors.green}●${colors.reset} http://localhost:*
+${
+	corsOrigins.length
+		? corsOrigins
+				.map(function (origin) {
+					return `  ${colors.green}●${colors.reset} ${origin}`
+				})
+				.join('\n')
+		: `  ${colors.red}● No additional origins configured${colors.reset}`
+}
+
+${colors.dim}────────────────────────────────────────────────${colors.reset}
+`)
 }
 
 async function startMonitoring(): Promise<void> {

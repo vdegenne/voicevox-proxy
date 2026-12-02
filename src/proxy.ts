@@ -2,6 +2,7 @@ import type {MiddlewareHandler} from 'hono'
 import {Hono} from 'hono'
 import {cors} from 'hono/cors'
 
+import {getConnInfo} from '@hono/node-server/conninfo'
 import {authMiddleware} from './auth.js'
 import {AudioCache} from './cache.js'
 import {config} from './config.js'
@@ -20,18 +21,20 @@ const voicevox = new VoicevoxServer()
 
 const requests = new Map<string, number[]>()
 
-function getClientIp(ip: string | undefined): string {
-	return ip || 'unknown'
-}
-
 function getRequestIp(c: Parameters<MiddlewareHandler>[0]): string {
 	const forwardedFor = c.req.header('x-forwarded-for')
 
 	if (forwardedFor) {
-		return getClientIp(forwardedFor.split(',')[0]?.trim())
+		return forwardedFor.split(',')[0]?.trim() || 'unknown'
 	}
 
-	return getClientIp(c.req.header('x-real-ip'))
+	const realIp = c.req.header('x-real-ip')
+
+	if (realIp) {
+		return realIp
+	}
+
+	return getConnInfo(c).remote.address || 'unknown'
 }
 
 const rateLimitMiddleware: MiddlewareHandler = async function (c, next) {
@@ -90,7 +93,7 @@ app.use(
 
 			return config.corsOrigins.includes(origin) ? origin : null
 		},
-		allowMethods: ['GET', 'POST', 'OPTIONS'],
+		allowMethods: ['GET', 'OPTIONS'],
 		allowHeaders: ['Content-Type', 'Authorization'],
 		maxAge: 86400,
 	}),
@@ -109,8 +112,9 @@ function isSpeechOptions(value: unknown): value is SpeechOptions {
 	if (
 		typeof value.input !== 'string' ||
 		value.input.trim() === '' ||
-		typeof value.speaker !== 'string' ||
-		value.speaker.trim() === ''
+		typeof value.speaker !== 'number' ||
+		!Number.isSafeInteger(value.speaker) ||
+		value.speaker < 0
 	) {
 		return false
 	}
@@ -169,24 +173,26 @@ app.get('/v1/speakers', async function (c) {
 	}
 })
 
-app.post('/v1/audio/speech', async function (c) {
-	let body: unknown
+app.get('/v1/audio/speech', async function (c) {
+	const query = c.req.query()
 
-	try {
-		body = await c.req.json()
-	} catch {
-		return c.json(
-			{
-				error: {
-					code: 'INVALID_REQUEST',
-					message: 'The request body must be valid JSON.',
-				},
-			},
-			400,
-		)
+	const options: unknown = {
+		input: query.input,
+		speaker:
+			query.speaker === undefined || query.speaker.trim() === ''
+				? undefined
+				: Number(query.speaker),
+		speed:
+			query.speed === undefined || query.speed.trim() === ''
+				? undefined
+				: Number(query.speed),
+		volume:
+			query.volume === undefined || query.volume.trim() === ''
+				? undefined
+				: Number(query.volume),
 	}
 
-	if (!isSpeechOptions(body)) {
+	if (!isSpeechOptions(options)) {
 		return c.json(
 			{
 				error: {
@@ -198,12 +204,12 @@ app.post('/v1/audio/speech', async function (c) {
 		)
 	}
 
-	const options = normalizeSpeechOptions(body)
-	const hash = getCacheKey(options)
+	const normalizedOptions = normalizeSpeechOptions(options)
+	const hash = await getCacheKey(normalizedOptions)
 
 	try {
 		const audio = await cache.getOrGenerate(hash, function () {
-			return voicevox.generateSpeech(options)
+			return voicevox.generateSpeech(normalizedOptions)
 		})
 
 		return c.body(new Uint8Array(audio), 200, {

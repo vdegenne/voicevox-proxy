@@ -1,5 +1,3 @@
-import {createHash} from 'node:crypto'
-
 export {
 	getVoiceInfo,
 	VOICES,
@@ -26,7 +24,7 @@ export function normalizeSpeechOptions(options: SpeechOptions): SpeechOptions {
 	}
 }
 
-export function getCacheKey(options: SpeechOptions): string {
+export async function getCacheKey(options: SpeechOptions): Promise<string> {
 	const normalized = normalizeSpeechOptions(options)
 
 	const payload = JSON.stringify({
@@ -36,7 +34,14 @@ export function getCacheKey(options: SpeechOptions): string {
 		volume: normalized.volume,
 	})
 
-	return createHash('sha256').update(payload).digest('hex')
+	const data = new TextEncoder().encode(payload)
+	const hash = await globalThis.crypto.subtle.digest('SHA-256', data)
+
+	return Array.from(new Uint8Array(hash))
+		.map(function (byte) {
+			return byte.toString(16).padStart(2, '0')
+		})
+		.join('')
 }
 
 export function getAudioPath(hash: string): string {
