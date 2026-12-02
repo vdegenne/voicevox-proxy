@@ -1,0 +1,218 @@
+import type {MiddlewareHandler} from 'hono'
+import {Hono} from 'hono'
+import {cors} from 'hono/cors'
+
+import {authMiddleware} from './auth.js'
+import {AudioCache} from './cache.js'
+import {config} from './config.js'
+import {
+	getCacheKey,
+	normalizeSpeechOptions,
+	type SpeechOptions,
+} from './core.js'
+import {logger} from './logger.js'
+import {VoicevoxClient, VoicevoxError} from './voicevox.js'
+
+const app = new Hono()
+
+const cache = new AudioCache()
+const voicevox = new VoicevoxClient()
+
+const requests = new Map<string, number[]>()
+
+function getClientIp(ip: string | undefined): string {
+	return ip || 'unknown'
+}
+
+function getRequestIp(c: Parameters<MiddlewareHandler>[0]): string {
+	const forwardedFor = c.req.header('x-forwarded-for')
+
+	if (forwardedFor) {
+		return getClientIp(forwardedFor.split(',')[0]?.trim())
+	}
+
+	return getClientIp(c.req.header('x-real-ip'))
+}
+
+const rateLimitMiddleware: MiddlewareHandler = async function (c, next) {
+	const ip = getRequestIp(c)
+	const now = Date.now()
+	const windowStart = now - config.rateLimit.window
+
+	const timestamps = (requests.get(ip) ?? []).filter(function (timestamp) {
+		return timestamp > windowStart
+	})
+
+	const requestCount = timestamps.length + 1
+	const requestsRemaining = Math.max(0, config.rateLimit.max - requestCount)
+
+	if (timestamps.length >= config.rateLimit.max) {
+		requests.set(ip, timestamps)
+
+		logger.rateLimit(ip, requestCount)
+
+		const retryAfter = Math.ceil(
+			(timestamps[0]! + config.rateLimit.window - now) / 1000,
+		)
+
+		c.header('Retry-After', String(retryAfter))
+
+		return c.json(
+			{
+				error: {
+					code: 'RATE_LIMIT_EXCEEDED',
+					message: 'Too many requests. Please try again later.',
+				},
+			},
+			429,
+		)
+	}
+
+	timestamps.push(now)
+	requests.set(ip, timestamps)
+
+	logger.request(ip, requestCount, requestsRemaining)
+
+	await next()
+}
+
+app.use(
+	'*',
+	cors({
+		origin: config.cors.origins,
+		allowMethods: ['GET', 'POST', 'OPTIONS'],
+		allowHeaders: ['Content-Type', 'Authorization'],
+		maxAge: 86400,
+	}),
+)
+
+app.use('/v1/*', rateLimitMiddleware)
+app.use('/v1/*', authMiddleware)
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isSpeechOptions(value: unknown): value is SpeechOptions {
+	if (!isRecord(value)) return false
+
+	if (
+		typeof value.input !== 'string' ||
+		value.input.trim() === '' ||
+		typeof value.speaker !== 'string' ||
+		value.speaker.trim() === ''
+	) {
+		return false
+	}
+
+	if (
+		value.speed !== undefined &&
+		(typeof value.speed !== 'number' || !Number.isFinite(value.speed))
+	) {
+		return false
+	}
+
+	if (
+		value.volume !== undefined &&
+		(typeof value.volume !== 'number' || !Number.isFinite(value.volume))
+	) {
+		return false
+	}
+
+	return true
+}
+
+function logVoicevoxError(error: unknown): void {
+	if (error instanceof VoicevoxError) {
+		logger.error('voicevox', error.message, {
+			stage: error.stage,
+			status: error.status,
+			responseBody: error.responseBody,
+			originalError: error.originalError,
+		})
+
+		return
+	}
+
+	logger.error('voicevox', 'Unexpected Voicevox generation error', error)
+}
+
+app.get('/v1/voices', async function (c) {
+	try {
+		const voices = await voicevox.getVoices()
+
+		return c.json(voices)
+	} catch (error) {
+		logVoicevoxError(error)
+
+		return c.json(
+			{
+				error: {
+					code: 'VOICEVOX_ERROR',
+					message: 'Unable to retrieve the Voicevox voices.',
+				},
+			},
+			502,
+		)
+	}
+})
+
+app.post('/v1/audio/speech', async function (c) {
+	let body: unknown
+
+	try {
+		body = await c.req.json()
+	} catch {
+		return c.json(
+			{
+				error: {
+					code: 'INVALID_REQUEST',
+					message: 'The request body must be valid JSON.',
+				},
+			},
+			400,
+		)
+	}
+
+	if (!isSpeechOptions(body)) {
+		return c.json(
+			{
+				error: {
+					code: 'INVALID_REQUEST',
+					message: 'The request must include a valid input and speaker.',
+				},
+			},
+			400,
+		)
+	}
+
+	const options = normalizeSpeechOptions(body)
+	const hash = getCacheKey(options)
+
+	try {
+		const audio = await cache.getOrGenerate(hash, function () {
+			return voicevox.generateSpeech(options)
+		})
+
+		return c.body(new Uint8Array(audio), 200, {
+			'Content-Type': 'audio/wav',
+			'Content-Length': String(audio.length),
+			'Cache-Control': 'private, max-age=31536000, immutable',
+			'X-Audio-Hash': hash,
+		})
+	} catch (error) {
+		logVoicevoxError(error)
+
+		return c.json(
+			{
+				error: {
+					code: 'VOICEVOX_GENERATION_ERROR',
+					message: 'An error occurred while generating audio.',
+				},
+			},
+			502,
+		)
+	}
+})
+
+export default app

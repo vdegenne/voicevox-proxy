@@ -1,0 +1,183 @@
+import type {SpeechOptions} from './core.js'
+
+export interface AuthHeaders {
+	Authorization?: `Bearer ${string}`
+}
+
+export interface FetchOptions {
+	headers?: Record<string, string> & AuthHeaders
+}
+
+export interface AudioRequest {
+	key: string
+	audio: () => Promise<Blob>
+}
+
+type CachedAudio = Blob | Promise<Blob>
+
+export class VoicevoxProxyClient {
+	endpoint: string
+
+	voices: string[] = []
+
+	private cache = new Map<string, CachedAudio>()
+
+	constructor({
+		endpoint = 'http://127.0.0.1:50022',
+	}: {
+		endpoint?: string
+	} = {}) {
+		this.endpoint = endpoint.replace(/\/+$/, '')
+	}
+
+	async getAudio(
+		options: SpeechOptions,
+		fetchOptions: FetchOptions = {},
+	): Promise<Blob> {
+		const key = this.getCacheKey(options)
+
+		return this.getCachedAudio(key, options, fetchOptions)
+	}
+
+	async createAudioRequest(
+		options: SpeechOptions,
+		fetchOptions: FetchOptions = {},
+	): Promise<AudioRequest> {
+		const key = this.getCacheKey(options)
+
+		return {
+			key,
+			audio: () => this.getCachedAudio(key, options, fetchOptions),
+		}
+	}
+
+	async getVoices(fetchOptions: FetchOptions = {}): Promise<string[]> {
+		const response = await this.fetch(`${this.endpoint}/v1/voices`, {
+			headers: new Headers(fetchOptions.headers),
+		})
+
+		if (!response.ok) {
+			throw await this.createResponseError(
+				response,
+				'Failed to retrieve Voicevox voices',
+			)
+		}
+
+		const voices: unknown = await response.json()
+
+		if (
+			!Array.isArray(voices) ||
+			!voices.every(function (voice) {
+				return typeof voice === 'string'
+			})
+		) {
+			throw new Error('Voicevox proxy returned an invalid voice list')
+		}
+
+		this.voices = voices
+
+		return this.voices
+	}
+
+	private getCacheKey(options: SpeechOptions): string {
+		return JSON.stringify({
+			input: options.input,
+			speaker: options.speaker,
+			speed: options.speed,
+			volume: options.volume,
+		})
+	}
+
+	private async getCachedAudio(
+		key: string,
+		options: SpeechOptions,
+		fetchOptions: FetchOptions,
+	): Promise<Blob> {
+		const cached = this.cache.get(key)
+
+		if (cached) {
+			return cached
+		}
+
+		const promise = this.fetchAudio(options, fetchOptions)
+		this.cache.set(key, promise)
+
+		try {
+			const blob = await promise
+			this.cache.set(key, blob)
+			return blob
+		} catch (error) {
+			if (this.cache.get(key) === promise) {
+				this.cache.delete(key)
+			}
+
+			throw error
+		}
+	}
+
+	protected async fetchAudio(
+		options: SpeechOptions,
+		fetchOptions: FetchOptions,
+	): Promise<Blob> {
+		const response = await this.fetch(`${this.endpoint}/v1/audio/speech`, {
+			method: 'POST',
+			headers: new Headers({
+				'Content-Type': 'application/json',
+				...fetchOptions.headers,
+			}),
+			body: JSON.stringify(options),
+		})
+
+		if (!response.ok) {
+			throw await this.createResponseError(
+				response,
+				'Voicevox synthesis failed',
+			)
+		}
+
+		return response.blob()
+	}
+
+	// HTTP
+
+	private async fetch(url: string, options?: RequestInit): Promise<Response> {
+		try {
+			return await fetch(url, options)
+		} catch (error) {
+			const path = new URL(url).pathname
+
+			throw new Error(
+				`Voicevox proxy request failed for ${path}. Is the proxy running?`,
+				{cause: error},
+			)
+		}
+	}
+
+	// Errors
+
+	private async createResponseError(
+		response: Response,
+		fallback: string,
+	): Promise<Error> {
+		try {
+			const body: unknown = await response.json()
+
+			if (typeof body === 'object' && body !== null && 'error' in body) {
+				const error = body.error
+
+				if (
+					typeof error === 'object' &&
+					error !== null &&
+					'message' in error &&
+					typeof error.message === 'string'
+				) {
+					return new Error(error.message)
+				}
+			}
+		} catch {
+			// The response body is not valid JSON.
+		}
+
+		return new Error(`${fallback}: ${response.status} ${response.statusText}`)
+	}
+}

@@ -1,0 +1,13 @@
+{
+	"compilerOptions": {
+		"target": "esnext",
+		"module": "nodenext",
+		"strict": true,
+		"noUncheckedIndexedAccess": true,
+		"types": ["node"],
+		"rootDir": "./src",
+		"outDir": "./lib",
+		"declaration": true,
+		"sourceMap": true
+	}
+}
