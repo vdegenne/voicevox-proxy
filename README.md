@@ -43,7 +43,7 @@ Firebase authentication is enabled automatically when the configured service-acc
 
 ## API
 
-- `GET /v1/voices` — List available voices.
+- `GET /v1/speakers` — List available speakers.
 - `POST /v1/audio/speech` — Generate speech audio.
 
 ## License

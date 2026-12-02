@@ -20,10 +20,6 @@ export class VoicevoxServer {
 
 	constructor(private readonly baseUrl = config.voicevox.url) {}
 
-	async getVoices(): Promise<VoicevoxSpeaker[]> {
-		return this.getSpeakers()
-	}
-
 	async generateSpeech(options: SpeechOptions): Promise<Buffer> {
 		const audioQueryUrl = new URL(`${this.baseUrl}/audio_query`)
 		audioQueryUrl.searchParams.set('text', options.input)
@@ -85,7 +81,7 @@ export class VoicevoxServer {
 		return Buffer.from(audio)
 	}
 
-	private async getSpeakers(): Promise<VoicevoxSpeaker[]> {
+	async getSpeakers(): Promise<VoicevoxSpeaker[]> {
 		if (!this.speakersPromise) {
 			this.speakersPromise = this.fetchSpeakers().catch((error: unknown) => {
 				this.speakersPromise = undefined

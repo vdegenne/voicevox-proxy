@@ -147,11 +147,11 @@ function logVoicevoxError(error: unknown): void {
 	logger.error('voicevox', 'Unexpected Voicevox generation error', error)
 }
 
-app.get('/v1/voices', async function (c) {
+app.get('/v1/speakers', async function (c) {
 	try {
-		const voices = await voicevox.getVoices()
+		const speakers = await voicevox.getSpeakers()
 
-		return c.json(voices, 200, {
+		return c.json(speakers, 200, {
 			'Cache-Control': 'private, max-age=604800, immutable',
 		})
 	} catch (error) {
@@ -161,7 +161,7 @@ app.get('/v1/voices', async function (c) {
 			{
 				error: {
 					code: 'VOICEVOX_ERROR',
-					message: 'Unable to retrieve the Voicevox voices.',
+					message: 'Unable to retrieve the Voicevox speakers.',
 				},
 			},
 			502,

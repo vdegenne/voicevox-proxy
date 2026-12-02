@@ -1,4 +1,4 @@
-import type {SpeechOptions} from './core.js'
+import type {SpeechOptions, VoicevoxSpeaker} from './core.js'
 
 export interface AuthHeaders {
 	Authorization?: `Bearer ${string}`
@@ -18,7 +18,7 @@ type CachedAudio = Blob | Promise<Blob>
 export class VoicevoxProxyClient {
 	endpoint: string
 
-	voices: string[] = []
+	speakers: VoicevoxSpeaker[] = []
 
 	private cache = new Map<string, CachedAudio>()
 
@@ -51,32 +51,55 @@ export class VoicevoxProxyClient {
 		}
 	}
 
-	async getVoices(fetchOptions: FetchOptions = {}): Promise<string[]> {
-		const response = await this.fetch(`${this.endpoint}/v1/voices`, {
+	async getSpeakers(
+		fetchOptions: FetchOptions = {},
+	): Promise<VoicevoxSpeaker[]> {
+		if (this.speakers.length > 0) {
+			return this.speakers
+		}
+
+		const response = await this.fetch(`${this.endpoint}/v1/speakers`, {
 			headers: new Headers(fetchOptions.headers),
 		})
 
 		if (!response.ok) {
 			throw await this.createResponseError(
 				response,
-				'Failed to retrieve Voicevox voices',
+				'Failed to retrieve Voicevox speakers',
 			)
 		}
 
-		const voices: unknown = await response.json()
+		const speakers: unknown = await response.json()
 
 		if (
-			!Array.isArray(voices) ||
-			!voices.every(function (voice) {
-				return typeof voice === 'string'
+			!Array.isArray(speakers) ||
+			!speakers.every(function (speaker) {
+				return (
+					typeof speaker === 'object' &&
+					speaker !== null &&
+					'name' in speaker &&
+					typeof speaker.name === 'string' &&
+					'styles' in speaker &&
+					Array.isArray(speaker.styles) &&
+					speaker.styles.every(function (style: unknown) {
+						return (
+							typeof style === 'object' &&
+							style !== null &&
+							'name' in style &&
+							typeof style.name === 'string' &&
+							'id' in style &&
+							typeof style.id === 'number'
+						)
+					})
+				)
 			})
 		) {
-			throw new Error('Voicevox proxy returned an invalid voice list')
+			throw new Error('Voicevox proxy returned an invalid speaker catalogue')
 		}
 
-		this.voices = voices
+		this.speakers = speakers as VoicevoxSpeaker[]
 
-		return this.voices
+		return this.speakers
 	}
 
 	private getCacheKey(options: SpeechOptions): string {
