@@ -46,6 +46,8 @@ export const config = {
 			64 * 1024 * 1024,
 		),
 		statsFlushInterval: getPositiveInteger('STATS_FLUSH_INTERVAL', 5000),
+		// maxAge: 31536000, // 1 year
+		maxAge: 2592000, // 30 jours
 	},
 
 	firebase: {

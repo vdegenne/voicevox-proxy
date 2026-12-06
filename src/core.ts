@@ -45,5 +45,5 @@ export async function getCacheKey(options: SpeechOptions): Promise<string> {
 }
 
 export function getAudioPath(hash: string): string {
-	return `audio/${hash.slice(0, 2)}/${hash.slice(2, 4)}/${hash}.wav`
+	return `audio/${hash.slice(0, 2)}/${hash.slice(2, 4)}/${hash}.ogg`
 }

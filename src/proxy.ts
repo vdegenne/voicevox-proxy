@@ -1,8 +1,8 @@
+import {getConnInfo} from '@hono/node-server/conninfo'
 import type {MiddlewareHandler} from 'hono'
 import {Hono} from 'hono'
 import {cors} from 'hono/cors'
 
-import {getConnInfo} from '@hono/node-server/conninfo'
 import {authMiddleware} from './auth.js'
 import {AudioCache} from './cache.js'
 import {config} from './config.js'
@@ -11,6 +11,7 @@ import {
 	normalizeSpeechOptions,
 	type SpeechOptions,
 } from './core.js'
+import {convertWavToOgg} from './ffmpeg.js'
 import {logger} from './logger.js'
 import {VoicevoxError, VoicevoxServer} from './voicevox.js'
 
@@ -208,14 +209,15 @@ app.get('/v1/audio/speech', async function (c) {
 	const hash = await getCacheKey(normalizedOptions)
 
 	try {
-		const audio = await cache.getOrGenerate(hash, function () {
-			return voicevox.generateSpeech(normalizedOptions)
+		const audio = await cache.getOrGenerate(hash, async function () {
+			const wav = await voicevox.generateSpeech(normalizedOptions)
+			return convertWavToOgg(wav)
 		})
 
 		return c.body(new Uint8Array(audio), 200, {
-			'Content-Type': 'audio/wav',
+			'Content-Type': 'audio/ogg',
 			'Content-Length': String(audio.length),
-			'Cache-Control': 'private, max-age=31536000, immutable',
+			'Cache-Control': `private, max-age=${config.cache.maxAge}, immutable`,
 			'X-Audio-Hash': hash,
 		})
 	} catch (error) {

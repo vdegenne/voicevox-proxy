@@ -185,3 +185,12 @@ export function getVoiceInfo(name: VoiceName) {
 		return voice.name === name
 	})!
 }
+
+export function getVoiceFromKey(key: string) {
+	const hash = [...key].reduce(
+		(hash, char) => (hash * 31 + char.charCodeAt(0)) >>> 0,
+		0,
+	)
+
+	return VOICES[hash % VOICES.length]
+}

@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs'
 import {serve} from '@hono/node-server'
 
 import {config} from './config.js'
+import {getFFmpegInfo, initializeFFmpeg} from './ffmpeg.js'
 import {logger} from './logger.js'
 import app from './proxy.js'
 
@@ -95,8 +96,8 @@ async function checkUpstream(): Promise<UpstreamStatus> {
 
 function printBanner(upstream: UpstreamStatus): void {
 	const serviceAccountConfigured = Boolean(config.firebase.serviceAccountPath)
-
 	const corsOrigins = config.corsOrigins
+	const ffmpeg = getFFmpegInfo()
 
 	const upstreamStatus = upstream.available
 		? `${colors.green}● Online${upstream.version ? ` (${upstream.version})` : ''}${colors.reset}`
@@ -118,8 +119,8 @@ ${colors.cyan}${colors.bold}╭${'─'.repeat(width)}╮
   ${colors.bold}Node.js${colors.reset}          ${process.version}
 
   ${colors.dim}SERVICES${colors.reset}
-  ${colors.bold}Voicevox Engine${colors.reset}  ${upstreamStatus}
-  ${colors.bold}Upstream address${colors.reset} ${config.voicevox.url}
+  ${colors.bold}Voicevox Engine${colors.reset}  ${upstreamStatus} @ ${config.voicevox.url}
+  ${colors.bold}FFmpeg${colors.reset}           ${colors.green}● ${ffmpeg.version}${colors.reset}
   ${colors.bold}Service account${colors.reset}  ${status(serviceAccountConfigured, 'Configured', 'Missing')}
   ${colors.bold}Firebase Auth${colors.reset}    ${status(serviceAccountConfigured, 'Enabled', 'Disabled')}
 
@@ -155,48 +156,57 @@ async function startMonitoring(): Promise<void> {
 	healthCheckTimer.unref()
 }
 
-const server = serve(
-	{
-		fetch: app.fetch,
-		hostname: config.server.host,
-		port: config.server.port,
-	},
-	function () {
-		void startMonitoring()
-	},
-)
+async function startServer(): Promise<void> {
+	await initializeFFmpeg()
 
-function shutdown(signal: string): void {
-	if (shuttingDown) return
+	const server = serve(
+		{
+			fetch: app.fetch,
+			hostname: config.server.host,
+			port: config.server.port,
+		},
+		function () {
+			void startMonitoring()
+		},
+	)
 
-	shuttingDown = true
+	function shutdown(signal: string): void {
+		if (shuttingDown) return
 
-	if (healthCheckTimer) {
-		clearInterval(healthCheckTimer)
-	}
+		shuttingDown = true
 
-	logger.info('server', `Received ${signal}, shutting down...`)
-
-	server.close(function (error) {
-		if (error) {
-			logger.error('server', 'Failed to close HTTP server', error)
-			process.exitCode = 1
-			return
+		if (healthCheckTimer) {
+			clearInterval(healthCheckTimer)
 		}
 
-		logger.info('server', 'HTTP server closed')
+		logger.info('server', `Received ${signal}, shutting down...`)
+
+		server.close(function (error) {
+			if (error) {
+				logger.error('server', 'Failed to close HTTP server', error)
+				process.exitCode = 1
+				return
+			}
+
+			logger.info('server', 'HTTP server closed')
+		})
+	}
+
+	server.on('error', function (error) {
+		logger.error('server', 'HTTP server error', error)
+		process.exitCode = 1
+	})
+
+	process.once('SIGINT', function () {
+		shutdown('SIGINT')
+	})
+
+	process.once('SIGTERM', function () {
+		shutdown('SIGTERM')
 	})
 }
 
-server.on('error', function (error) {
-	logger.error('server', 'HTTP server error', error)
+startServer().catch(function (error) {
+	logger.error('server', 'Unable to start server', error)
 	process.exitCode = 1
-})
-
-process.once('SIGINT', function () {
-	shutdown('SIGINT')
-})
-
-process.once('SIGTERM', function () {
-	shutdown('SIGTERM')
 })

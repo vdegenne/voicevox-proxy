@@ -1,6 +1,6 @@
 {
 	"name": "@vdegenne/voicevox-proxy",
-	"version": "0.1.4",
+	"version": "0.1.5",
 	"description": "A self-hosted Voicevox proxy with caching and a browser client.",
 	"type": "module",
 	"license": "MIT",
