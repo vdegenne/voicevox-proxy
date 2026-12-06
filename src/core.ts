@@ -1,4 +1,5 @@
 export {
+	getVoiceFromKey,
 	getVoiceInfo,
 	VOICES,
 	type VoiceInfo,
