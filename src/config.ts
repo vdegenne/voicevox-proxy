@@ -17,7 +17,7 @@ function getPositiveInteger(name: string, fallback: number): number {
 	return parsed
 }
 
-const nodeEnv = process.env.NODE_ENV || 'development'
+const nodeEnv = process.env.NODE_ENV || 'production'
 
 const serviceAccountPath = resolve(
 	process.env.FIREBASE_SERVICE_ACCOUNT ?? './serviceAccountKey.json',
@@ -25,7 +25,7 @@ const serviceAccountPath = resolve(
 
 export const config = {
 	nodeEnv,
-	isDevelopment: nodeEnv !== 'production',
+	isDevelopment: nodeEnv.startsWith('dev'),
 
 	server: {
 		host: process.env.HOST || '0.0.0.0',

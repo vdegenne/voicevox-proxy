@@ -176,7 +176,7 @@ export const VOICES = [
 	{name: '暁記ミタマ (ささやき)', id: 125},
 
 	{name: '里石ユカ (つぼみ)', id: 126},
-] as const
+] as const satisfies VoiceInfo[]
 
 export type VoiceName = (typeof VOICES)[number]['name']
 
