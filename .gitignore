@@ -18,3 +18,5 @@ public/*512x512.png
 # Firebase debug logs
 firebase-debug.log
 firestore-debug.log
+
+/data/voicevox/
